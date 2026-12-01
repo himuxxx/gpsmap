@@ -715,6 +715,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .worker.selected { border-color: var(--accent); background: #22c55e14; }
   .avatar { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; color: #fff; flex-shrink: 0; position: relative; }
   .avatar .sdot { position: absolute; right: -1px; bottom: -1px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--panel2); }
+  .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .bubble img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .edit-box { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .edit-box input[type="text"] { width: 100%; margin-top: 6px; }
+  .edit-box input[type="file"] { margin-top: 8px; font-size: 13px; max-width: 100%; }
   .worker .nm { font-weight: 700; font-size: 15px; }
   .worker .meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
   .mapwrap { flex: 1; position: relative; min-width: 0; }
@@ -780,18 +785,18 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </head>
 <body>
 
-<!-- ===== Setup notice (config na bosale) ===== -->
+<!-- ===== Setup notice (if config is missing) ===== -->
 <div id="setupScreen" class="center-wrap hidden">
   <div class="card" style="max-width:520px">
-    <h1>সেটআপ বাকি আছে</h1>
-    <p class="sub">Admin panel চালু করতে নিচের কাজগুলো করুন</p>
+    <h1>Setup incomplete</h1>
+    <p class="sub">Complete the steps below to start the admin panel</p>
     <div class="setup-steps">
-      ১. Supabase-এ নতুন প্রজেক্ট বানান (supabase.com)<br>
-      ২. <b>supabase-setup.sql</b> ফাইলটা SQL Editor-এ Run করুন<br>
-      ৩. Authentication → Users → Add user দিয়ে admin email/password বানান<br>
-      ৪. Settings → API থেকে <code>Project URL</code> আর <code>anon public key</code> নিন<br>
-      ৫. এই ফাইলের উপরে <code>SUPABASE_URL</code> আর <code>SUPABASE_ANON_KEY</code>-তে বসান<br>
-      ৬. Vercel-এ deploy করুন — তারপর এই পেজে login আসবে
+      1. Create a new project on Supabase (supabase.com)<br>
+      2. Run the <b>supabase-setup.sql</b> file in the SQL Editor<br>
+      3. Create the admin email/password via Authentication → Users → Add user<br>
+      4. Get the <code>Project URL</code> and <code>anon public key</code> from Settings → API<br>
+      5. Put them in <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> at the top of this file<br>
+      6. Deploy to Vercel — then login will appear on this page
     </div>
   </div>
 </div>
@@ -801,13 +806,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <form class="card" id="loginForm">
     <svg class="pin-logo" viewBox="0 0 100 100"><path d="M50 95 C50 95 12 58 12 34 A38 38 0 1 1 88 34 C88 58 50 95 50 95Z" fill="#22c55e"/><circle cx="50" cy="34" r="16" fill="#052e12"/></svg>
     <h1>Wedding Team GPS</h1>
-    <p class="sub">Admin Panel — কর্মীদের লাইভ লোকেশন</p>
+    <p class="sub">Admin Panel — Live worker locations</p>
     <label>Admin Email</label>
     <input type="email" id="loginEmail" required autocomplete="username" placeholder="admin@example.com">
     <label>Password</label>
     <input type="password" id="loginPass" required autocomplete="current-password" placeholder="••••••••">
     <div id="loginErr" class="err hidden"></div>
-    <button type="submit" class="btn-green" id="loginBtn">Login করুন</button>
+    <button type="submit" class="btn-green" id="loginBtn">Login</button>
   </form>
 </div>
 
@@ -820,17 +825,17 @@ svg.leaflet-image-layer.leaflet-interactive path {
       Wedding Team GPS
     </div>
     <div class="chips">
-      <span class="chip">মোট কর্মী <b id="statTotal">0</b></span>
-      <span class="chip"><span class="dot" style="background:var(--accent)"></span>অনলাইন <b id="statOnline">0</b></span>
-      <span class="chip hide-sm"><span class="dot" style="background:#64748b"></span>অফলাইন <b id="statOffline">0</b></span>
+      <span class="chip">Total workers <b id="statTotal">0</b></span>
+      <span class="chip"><span class="dot" style="background:var(--accent)"></span>Online <b id="statOnline">0</b></span>
+      <span class="chip hide-sm"><span class="dot" style="background:#64748b"></span>Offline <b id="statOffline">0</b></span>
       <button class="btn-dark" id="logoutBtn" style="padding:8px 14px">Logout</button>
     </div>
   </div>
   <div class="body">
     <aside class="sidebar" id="sidebar">
       <div class="tools">
-        <button class="btn-green" id="addWorkerBtn">+ নতুন কর্মী যোগ করুন</button>
-        <input type="text" id="searchBox" placeholder="নাম দিয়ে খুঁজুন...">
+        <button class="btn-green" id="addWorkerBtn">+ Add new worker</button>
+        <input type="text" id="searchBox" placeholder="Search by name...">
       </div>
       <div class="worker-list" id="workerList"></div>
     </aside>
@@ -838,12 +843,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div id="map"></div>
       <div class="place-search">
         <div class="ps-row">
-          <input type="text" id="placeSearchBox" placeholder="ম্যাপে জায়গা খুঁজুন... যেমন: Mirpur 10">
-          <button class="btn-green" id="placeSearchBtn">খুঁজুন</button>
+          <input type="text" id="placeSearchBox" placeholder="Search a place on map... e.g. Mirpur 10">
+          <button class="btn-green" id="placeSearchBtn">Search</button>
         </div>
         <div class="ps-results hidden" id="placeResults"></div>
       </div>
-      <div class="refresh-tag" id="refreshTag">লোড হচ্ছে...</div>
+      <div class="refresh-tag" id="refreshTag">Loading...</div>
       <div class="detail hidden" id="detailCard"></div>
     </div>
   </div>
@@ -852,20 +857,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <!-- ===== Add worker modal ===== -->
 <div class="modal-bg hidden" id="addModal">
   <div class="modal">
-    <h2>নতুন কর্মী যোগ করুন</h2>
-    <p class="note" style="margin-top:2px">কর্মীর জন্য Username আর Password তৈরি করে দিন। কর্মী অ্যাপে এই Username/Password দিয়ে login করবে।</p>
-    <label>কর্মীর নাম *</label>
-    <input type="text" id="nwName" placeholder="যেমন: রফিকুল ইসলাম">
-    <label>মোবাইল নম্বর (ঐচ্ছিক)</label>
+    <h2>Add new worker</h2>
+    <p class="note" style="margin-top:2px">Create a username and password for the worker. The worker will log in to the app with them.</p>
+    <label>Worker name *</label>
+    <input type="text" id="nwName" placeholder="e.g. Rafiqul Islam">
+    <label>Mobile number (optional)</label>
     <input type="text" id="nwPhone" placeholder="01XXXXXXXXX">
-    <label>Username * (ছোট হাতের letter, number)</label>
-    <input type="text" id="nwUser" placeholder="যেমন: rafiqul" autocomplete="off">
-    <label>Password * (কমপক্ষে ৪ অক্ষর)</label>
-    <input type="text" id="nwPass" placeholder="কর্মীকে এই password টা দেবেন" autocomplete="off">
+    <label>Username * (lowercase letters, numbers)</label>
+    <input type="text" id="nwUser" placeholder="e.g. rafiqul" autocomplete="off">
+    <label>Password * (at least 4 characters)</label>
+    <input type="text" id="nwPass" placeholder="Give this password to the worker" autocomplete="off">
     <div id="addResult"></div>
     <div class="btns">
-      <button class="btn-dark" id="addCancel">বন্ধ করুন</button>
-      <button class="btn-green" id="addSave">যোগ করুন</button>
+      <button class="btn-dark" id="addCancel">Close</button>
+      <button class="btn-green" id="addSave">Add</button>
     </div>
   </div>
 </div>
@@ -873,14 +878,14 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <!-- ===== History modal ===== -->
 <div class="modal-bg hidden" id="histModal">
   <div class="modal">
-    <h2 id="histTitle">লোকেশন হিস্টোরি</h2>
-    <label>তারিখ বাছুন</label>
+    <h2 id="histTitle">Location history</h2>
+    <label>Select date</label>
     <input type="date" id="histDate">
     <div id="histInfo" class="note"></div>
     <div class="hist-list" id="histList"></div>
     <div class="btns">
-      <button class="btn-dark" id="histClose">বন্ধ করুন</button>
-      <button class="btn-blue" id="histLoad">ম্যাপে দেখুন</button>
+      <button class="btn-dark" id="histClose">Close</button>
+      <button class="btn-blue" id="histLoad">View on map</button>
     </div>
   </div>
 </div>
@@ -893,11 +898,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <h2 id="chatTitle">Message</h2>
     <div class="chat-list" id="chatList"></div>
     <div class="chat-row">
-      <input type="text" id="chatInput" placeholder="Message likhun...">
-      <button class="btn-green" id="chatSend">পাঠান</button>
+      <input type="text" id="chatInput" placeholder="Write a message...">
+      <button class="btn-green" id="chatSend">Send</button>
     </div>
     <div class="btns">
-      <button class="btn-dark" id="chatClose">বন্ধ করুন</button>
+      <button class="btn-dark" id="chatClose">Close</button>
     </div>
   </div>
 </div>
@@ -955,16 +960,16 @@ function colorFor(id){
 }
 function isOnline(w){ return w.recorded_at && (Date.now() - new Date(w.recorded_at).getTime()) <= ONLINE_MS; }
 function agoText(ts){
-  if (!ts) return "লোকেশন আসেনি";
+  if (!ts) return "No location yet";
   const s = Math.floor((Date.now() - new Date(ts).getTime())/1000);
-  if (s < 60) return "এইমাত্র";
-  if (s < 3600) return Math.floor(s/60) + " মিনিট আগে";
-  if (s < 86400) return Math.floor(s/3600) + " ঘণ্টা আগে";
-  return Math.floor(s/86400) + " দিন আগে";
+  if (s < 60) return "Just now";
+  if (s < 3600) return Math.floor(s/60) + " min ago";
+  if (s < 86400) return Math.floor(s/3600) + " hr ago";
+  return Math.floor(s/86400) + " days ago";
 }
 function fmtTime(ts){
   if (!ts) return "—";
-  return new Date(ts).toLocaleString("bn-BD", { timeZone: "Asia/Dhaka", day:"numeric", month:"short", hour:"numeric", minute:"2-digit" });
+  return new Date(ts).toLocaleString("en-US", { timeZone: "Asia/Dhaka", day:"numeric", month:"short", hour:"numeric", minute:"2-digit" });
 }
 function genCode(){
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -987,11 +992,11 @@ async function initAuth(){
 }
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const btn = $("loginBtn"); btn.disabled = true; btn.textContent = "Login হচ্ছে...";
+  const btn = $("loginBtn"); btn.disabled = true; btn.textContent = "Logging in...";
   $("loginErr").classList.add("hidden");
   const { error } = await sb.auth.signInWithPassword({ email: $("loginEmail").value.trim(), password: $("loginPass").value });
-  btn.disabled = false; btn.textContent = "Login করুন";
-  if (error) { $("loginErr").textContent = "Login হয়নি: " + error.message; $("loginErr").classList.remove("hidden"); }
+  btn.disabled = false; btn.textContent = "Login";
+  if (error) { $("loginErr").textContent = "Login failed: " + error.message; $("loginErr").classList.remove("hidden"); }
 });
 $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); });
 
@@ -1032,10 +1037,10 @@ function startAdminLocation(){
       try {
         await sb.from("admin_locations").upsert({ id: 1, lat: adminLoc.lat, lng: adminLoc.lng, accuracy: adminLoc.accuracy, updated_at: adminLoc.updated_at });
       } catch(e) { /* v3 SQL na cholle local marker tobu dekhabe */ }
-      if (selectedId) renderDetail();
+      if (selectedId && !(document.activeElement && document.activeElement.id === "editName")) renderDetail();
     }
   }, () => {
-    if (!adminLocWarned) { adminLocWarned = true; toast("Admin location dekhte browser e Location permission Allow korun", true); }
+    if (!adminLocWarned) { adminLocWarned = true; toast("Allow browser Location permission to see Admin location", true); }
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
 }
 
@@ -1047,7 +1052,7 @@ function renderAdminMarker(){
   }
   const pos = [adminLoc.lat, adminLoc.lng];
   const icon = L.divIcon({
-    html: `<div class="marker-pin"><div class="bubble" style="background:#a78bfa">A</div><div class="tail" style="border-top:10px solid #a78bfa"></div><div class="lbl">Admin (আমি)</div></div>`,
+    html: `<div class="marker-pin"><div class="bubble" style="background:#a78bfa">A</div><div class="tail" style="border-top:10px solid #a78bfa"></div><div class="lbl">Admin (Me)</div></div>`,
     className: "", iconSize: [90, 64], iconAnchor: [45, 44]
   });
   if (adminMarker) { adminMarker.setLatLng(pos); adminMarker.setIcon(icon); }
@@ -1068,13 +1073,13 @@ async function refresh(){
     sb.from("worker_latest").select("*"),
     sb.from("admin_locations").select("*").eq("id", 1).maybeSingle()
   ]);
-  if (e1 || e2) { $("refreshTag").textContent = "ডেটা আসেনি — আবার চেষ্টা হচ্ছে"; return; }
+  if (e1 || e2) { $("refreshTag").textContent = "Data could not load — retrying"; return; }
   if (adminRes && !adminRes.error && adminRes.data && !adminLoc) adminLoc = adminRes.data;
   const byId = {};
   (latest || []).forEach(l => byId[l.worker_id] = l);
   workers = (ws || []).map(w => ({ ...w, ...(byId[w.id] || {}), worker_id: w.id }));
   renderList(); renderMarkers(); renderAdminMarker(); renderStats();
-  $("refreshTag").textContent = "সর্বশেষ আপডেট: " + new Date().toLocaleTimeString("bn-BD", { timeZone: "Asia/Dhaka" });
+  $("refreshTag").textContent = "Last updated: " + new Date().toLocaleTimeString("en-US", { timeZone: "Asia/Dhaka" });
   if (selectedId) renderDetail();
 }
 
@@ -1088,14 +1093,14 @@ function renderStats(){
 function renderList(){
   const q = $("searchBox").value.trim().toLowerCase();
   const list = workers.filter(w => !q || w.name.toLowerCase().includes(q) || (w.phone||"").includes(q));
-  if (!list.length) { $("workerList").innerHTML = '<p class="note" style="padding:14px">কোনো কর্মী নেই। উপরে "+ নতুন কর্মী যোগ করুন" চাপুন।</p>'; return; }
+  if (!list.length) { $("workerList").innerHTML = '<p class="note" style="padding:14px">No workers. Tap "+ Add new worker" above.</p>'; return; }
   $("workerList").innerHTML = list.map(w => {
     const on = isOnline(w), col = colorFor(w.id);
     return `<div class="worker ${w.id===selectedId?'selected':''}" onclick="selectWorker('${w.id}', true)">
-      <div class="avatar" style="background:${col}">${esc(initials(w.name))}<span class="sdot" style="background:${on?'#22c55e':'#64748b'}"></span></div>
+      <div class="avatar" style="background:${col}">${w.avatar_data ? `<img src="${esc(w.avatar_data)}" alt="">` : esc(initials(w.name))}<span class="sdot" style="background:${on?'#22c55e':'#64748b'}"></span></div>
       <div style="min-width:0">
-        <div class="nm">${esc(w.name)} ${w.is_active?'':'<span style="color:var(--danger);font-size:12px">(বন্ধ)</span>'}</div>
-        <div class="meta">${on ? '🟢 অনলাইন' : '⚪ ' + agoText(w.recorded_at)}${w.battery!=null ? ' · 🔋 ' + w.battery + '%' : ''}</div>
+        <div class="nm">${esc(w.name)} ${w.is_active?'':'<span style="color:var(--danger);font-size:12px">(disabled)</span>'}</div>
+        <div class="meta">${on ? '🟢 Online' : '⚪ ' + agoText(w.recorded_at)}${w.battery!=null ? ' · 🔋 ' + w.battery + '%' : ''}</div>
       </div>
     </div>`;
   }).join("");
@@ -1104,7 +1109,7 @@ function renderList(){
 function markerIcon(w){
   const col = colorFor(w.id), on = isOnline(w);
   const html = `<div class="marker-pin">
-    <div class="bubble" style="background:${on?col:'#64748b'}">${esc(initials(w.name))}</div>
+    <div class="bubble" style="background:${on?col:'#64748b'}">${w.avatar_data ? `<img src="${esc(w.avatar_data)}" alt="">` : esc(initials(w.name))}</div>
     <div class="tail" style="border-top:10px solid ${on?col:'#64748b'}"></div>
     <div class="lbl">${esc(w.name)}</div></div>`;
   return L.divIcon({ html, className: "", iconSize: [80, 64], iconAnchor: [40, 44] });
@@ -1127,7 +1132,7 @@ function renderMarkers(){
 }
 
 function distText(m){
-  if (m < 1000) return Math.round(m) + " মিটার";
+  if (m < 1000) return Math.round(m) + " meters";
   return (m/1000).toFixed(1) + " km";
 }
 function workerDistances(w){
@@ -1177,24 +1182,32 @@ function renderDetail(){
   const adminDist = (w.lat != null && w.lng != null && adminLoc) ? haversine(w, adminLoc) : null;
   card.innerHTML = `
     <h3>${esc(w.name)} <button class="x" onclick="closeDetail()">✕</button></h3>
-    <div class="row"><span>অবস্থা</span><b style="color:${on?'var(--accent)':'#94a3b8'}">${on?'অনলাইন':'অফলাইন'}</b></div>
-    <div class="row"><span>সর্বশেষ লোকেশন</span><b>${agoText(w.recorded_at)}</b></div>
-    <div class="row"><span>সময়</span><b>${fmtTime(w.recorded_at)}</b></div>
-    <div class="row"><span>ব্যাটারি</span><b>${w.battery!=null ? w.battery+'%' : '—'}</b></div>
-    <div class="row"><span>GPS নির্ভুলতা</span><b>${w.accuracy!=null ? Math.round(w.accuracy)+' মিটার' : '—'}</b></div>
-    <div class="row"><span>গতি</span><b>${w.speed!=null ? (w.speed*3.6).toFixed(1)+' km/h' : '—'}</b></div>
-    <div class="row"><span>মোবাইল</span><b>${esc(w.phone||'—')}</b></div>
-    <div class="row"><span>Username</span><b>${w.username ? '@'+esc(w.username) : 'login তৈরি হয়নি'}</b></div>
+    <div class="row"><span>Status</span><b style="color:${on?'var(--accent)':'#94a3b8'}">${on?'Online':'Offline'}</b></div>
+    <div class="row"><span>Last location</span><b>${agoText(w.recorded_at)}</b></div>
+    <div class="row"><span>Time</span><b>${fmtTime(w.recorded_at)}</b></div>
+    <div class="row"><span>Battery</span><b>${w.battery!=null ? w.battery+'%' : '—'}</b></div>
+    <div class="row"><span>GPS accuracy</span><b>${w.accuracy!=null ? Math.round(w.accuracy)+' meters' : '—'}</b></div>
+    <div class="row"><span>Speed</span><b>${w.speed!=null ? (w.speed*3.6).toFixed(1)+' km/h' : '—'}</b></div>
+    <div class="row"><span>Mobile</span><b>${esc(w.phone||'—')}</b></div>
+    <div class="row"><span>Username</span><b>${w.username ? '@'+esc(w.username) : 'login not created'}</b></div>
+    <div class="edit-box">
+      <b style="font-size:14px">Name edit</b>
+      <input type="text" id="editName" value="${esc(w.name)}">
+      <div class="btns"><button class="btn-green" onclick="saveWorkerName()">Save name</button></div>
+      <b style="font-size:14px;display:block;margin-top:14px">Photo</b>
+      <input type="file" accept="image/*" onchange="uploadWorkerPhoto(this)">
+      ${w.avatar_data ? `<div class="btns"><button class="btn-dark" onclick="removeWorkerPhoto()">Remove photo</button></div>` : ''}
+    </div>
     <div class="btns">
       ${w.lat!=null ? `<button class="btn-blue" onclick="window.open('https://www.google.com/maps?q=${w.lat},${w.lng}','_blank')">Google Map</button>` : ''}
-      <button class="btn-dark" onclick="openHistory()">হিস্টোরি</button>
+      <button class="btn-dark" onclick="openHistory()">History</button>
       <button class="btn-dark" onclick="openChat()">Message</button>
-      <button class="btn-dark" onclick="setWorkerLogin()">${w.username ? 'Password reset' : 'Login বানান'}</button>
-      <button class="btn-dark" onclick="toggleActive()">${w.is_active?'বন্ধ করুন':'চালু করুন'}</button>
-      <button class="btn-danger" onclick="deleteWorker()">মুছুন</button>
+      <button class="btn-dark" onclick="setWorkerLogin()">${w.username ? 'Password reset' : 'Create login'}</button>
+      <button class="btn-dark" onclick="toggleActive()">${w.is_active?'Close':'Enable'}</button>
+      <button class="btn-danger" onclick="deleteWorker()">Delete</button>
     </div>
-    ${(adminDist != null || dists.length) ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">সরল দূরত্ব</b>${adminDist != null ? `<div class="row"><span>Admin (আমি)</span><b>${distText(adminDist)}</b></div>` : ''}${dists.map(d => `<div class="row"><span>${esc(d.name)}</span><b>${distText(d.meters)}</b></div>`).join("")}</div>` : ''}
-    ${histStopsWorker === w.id && histStops.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">যেসব জায়গায় গেছে</b>${histStops.map(s => `<div class="row"><span>${esc(s.name||'')}</span><b>${durText(s.to-s.from)}</b></div>`).join("")}</div>` : ''}`;
+    ${(adminDist != null || dists.length) ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">Straight-line distance</b>${adminDist != null ? `<div class="row"><span>Admin (Me)</span><b>${distText(adminDist)}</b></div>` : ''}${dists.map(d => `<div class="row"><span>${esc(d.name)}</span><b>${distText(d.meters)}</b></div>`).join("")}</div>` : ''}
+    ${histStopsWorker === w.id && histStops.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">Places visited</b>${histStops.map(s => `<div class="row"><span>${esc(s.name||'')}</span><b>${durText(s.to-s.from)}</b></div>`).join("")}</div>` : ''}`;
   card.classList.remove("hidden");
   renderDistances();
 }
@@ -1203,15 +1216,60 @@ function closeDetail(){ selectedId = null; $("detailCard").classList.add("hidden
 async function toggleActive(){
   const w = workers.find(x => x.id === selectedId); if (!w) return;
   const { error } = await sb.from("workers").update({ is_active: !w.is_active }).eq("id", w.id);
-  if (error) toast("হয়নি: " + error.message, true);
-  else { toast(w.is_active ? "কর্মী বন্ধ করা হয়েছে — তার অ্যাপ থেকে লোকেশন আসবে না" : "কর্মী চালু করা হয়েছে"); refresh(); }
+  if (error) toast("Failed: " + error.message, true);
+  else { toast(w.is_active ? "Worker disabled — location will not come from their app" : "Worker enabled"); refresh(); }
+}
+async function saveWorkerName(){
+  const w = workers.find(x => x.id === selectedId); if (!w) return;
+  const name = $("editName").value.trim();
+  if (!name) { toast("Name cannot be empty", true); return; }
+  const { error } = await sb.from("workers").update({ name }).eq("id", w.id);
+  if (error) toast("Name could not be saved: " + error.message, true);
+  else { toast("Name saved"); refresh(); }
+}
+function resizeImageFile(file){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const size = 128;
+      const canvas = document.createElement("canvas");
+      canvas.width = size; canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+async function uploadWorkerPhoto(input){
+  const w = workers.find(x => x.id === selectedId); if (!w) return;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const dataUrl = await resizeImageFile(file);
+    const { error } = await sb.from("workers").update({ avatar_data: dataUrl }).eq("id", w.id);
+    if (error) toast("Photo could not be saved — run supabase-update-v4.sql", true);
+    else { toast("Photo saved"); refresh(); }
+  } catch(e) { toast("Photo could not be read — try another image", true); }
+  input.value = "";
+}
+async function removeWorkerPhoto(){
+  const w = workers.find(x => x.id === selectedId); if (!w) return;
+  const { error } = await sb.from("workers").update({ avatar_data: null }).eq("id", w.id);
+  if (error) toast("Photo could not be removed: " + error.message, true);
+  else { toast("Photo removed"); refresh(); }
 }
 async function deleteWorker(){
   const w = workers.find(x => x.id === selectedId); if (!w) return;
-  if (!confirm(w.name + " কে মুছে ফেলবেন? তার সব লোকেশন হিস্টোরিও মুছে যাবে।")) return;
+  if (!confirm(w.name + " — delete this worker? All their location history will also be deleted.")) return;
   const { error } = await sb.from("workers").delete().eq("id", w.id);
-  if (error) toast("মোছা যায়নি: " + error.message, true);
-  else { toast("মুছে ফেলা হয়েছে"); closeDetail(); refresh(); }
+  if (error) toast("Could not delete: " + error.message, true);
+  else { toast("Deleted"); closeDetail(); refresh(); }
 }
 
 // ---------- Add worker ----------
@@ -1223,35 +1281,35 @@ $("addCancel").addEventListener("click", () => $("addModal").classList.add("hidd
 $("addSave").addEventListener("click", async () => {
   const name = $("nwName").value.trim(), phone = $("nwPhone").value.trim();
   const username = $("nwUser").value.trim().toLowerCase(), password = $("nwPass").value;
-  if (!name) { toast("কর্মীর নাম দিন", true); return; }
-  if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username এ ছোট হাতের letter/number দিন (৩-৩০ অক্ষর)", true); return; }
-  if (password.length < 4) { toast("Password কমপক্ষে ৪ অক্ষর দিন", true); return; }
-  const btn = $("addSave"); btn.disabled = true; btn.textContent = "যোগ হচ্ছে...";
+  if (!name) { toast("Enter worker name", true); return; }
+  if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username must be lowercase letters/numbers (3-30 characters)", true); return; }
+  if (password.length < 4) { toast("Password must be at least 4 characters", true); return; }
+  const btn = $("addSave"); btn.disabled = true; btn.textContent = "Adding...";
   const { error } = await sb.rpc("admin_create_worker", { p_name: name, p_phone: phone, p_username: username, p_password: password });
   if (!error) {
-    $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> যোগ হয়েছে। কর্মীকে এই Username আর Password টা দিয়ে দিন:</p><div class="bigcode" style="font-size:22px;letter-spacing:1px">@${esc(username)}</div><p class="note">কর্মী অ্যাপে Username/Password দিয়ে login করলেই তার লোকেশন আসতে শুরু করবে। Password ভুলে গেলে কর্মীর কার্ড থেকে reset করা যাবে।</p>`;
+    $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> added. Give the worker this username and password:</p><div class="bigcode" style="font-size:22px;letter-spacing:1px">@${esc(username)}</div><p class="note">Once the worker logs in to the app with this username/password, their location will start coming. If they forget the password, reset it from the worker card.</p>`;
     refresh();
   } else {
-    $("addResult").innerHTML = `<div class="err">হয়নি: ${esc(error.message)}</div>`;
+    $("addResult").innerHTML = `<div class="err">Failed: ${esc(error.message)}</div>`;
   }
-  btn.disabled = false; btn.textContent = "যোগ করুন";
+  btn.disabled = false; btn.textContent = "Add";
 });
 
 async function setWorkerLogin(){
   const w = workers.find(x => x.id === selectedId); if (!w) return;
-  const username = prompt("Username দিন (ছোট হাতের letter/number):", w.username || "");
+  const username = prompt("Enter username (lowercase letters/numbers):", w.username || "");
   if (username === null) return;
-  const password = prompt("নতুন Password দিন (কমপক্ষে ৪ অক্ষর):");
+  const password = prompt("Enter new password (at least 4 characters):");
   if (password === null) return;
   const { error } = await sb.rpc("admin_set_worker_login", { p_worker_id: w.id, p_username: username.trim().toLowerCase(), p_password: password });
-  if (error) toast("হয়নি: " + error.message, true);
-  else { toast("Login তৈরি হয়েছে — কর্মীকে নতুন Username/Password জানিয়ে দিন"); refresh(); }
+  if (error) toast("Failed: " + error.message, true);
+  else { toast("Login created — tell the worker the new username/password"); refresh(); }
 }
 
 // ---------- History ----------
 function openHistory(){
   const w = workers.find(x => x.id === selectedId); if (!w) return;
-  $("histTitle").textContent = w.name + " — লোকেশন হিস্টোরি";
+  $("histTitle").textContent = w.name + " — Location history";
   $("histDate").value = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
   $("histInfo").textContent = ""; $("histList").innerHTML = "";
   $("histModal").classList.remove("hidden");
@@ -1259,28 +1317,28 @@ function openHistory(){
 $("histClose").addEventListener("click", () => $("histModal").classList.add("hidden"));
 $("histLoad").addEventListener("click", async () => {
   const w = workers.find(x => x.id === selectedId); if (!w) return;
-  const d = $("histDate").value; if (!d) { toast("তারিখ বাছুন", true); return; }
-  $("histInfo").textContent = "লোড হচ্ছে...";
+  const d = $("histDate").value; if (!d) { toast("Select date", true); return; }
+  $("histInfo").textContent = "Loading...";
   const start = new Date(d + "T00:00:00+06:00").toISOString();
   const end = new Date(d + "T23:59:59+06:00").toISOString();
   const { data, error } = await sb.from("locations").select("*")
     .eq("worker_id", w.id).gte("recorded_at", start).lte("recorded_at", end)
     .order("recorded_at", { ascending: true }).limit(5000);
-  if (error) { $("histInfo").textContent = "হয়নি: " + error.message; return; }
+  if (error) { $("histInfo").textContent = "Failed: " + error.message; return; }
   clearHistory();
-  if (!data.length) { $("histInfo").textContent = "এই তারিখে কোনো লোকেশন নেই।"; $("histList").innerHTML = ""; return; }
+  if (!data.length) { $("histInfo").textContent = "No location on this date."; $("histList").innerHTML = ""; return; }
   const pts = data.map(p => [p.lat, p.lng]);
   histLayer = L.layerGroup([
     L.polyline(pts, { color: colorFor(w.id), weight: 4, opacity: .85 }),
-    L.circleMarker(pts[0], { radius: 8, color: "#fff", fillColor: "#22c55e", fillOpacity: 1 }).bindTooltip("শুরু: " + fmtTime(data[0].recorded_at)),
-    L.circleMarker(pts[pts.length-1], { radius: 8, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).bindTooltip("শেষ: " + fmtTime(data[data.length-1].recorded_at))
+    L.circleMarker(pts[0], { radius: 8, color: "#fff", fillColor: "#22c55e", fillOpacity: 1 }).bindTooltip("Start: " + fmtTime(data[0].recorded_at)),
+    L.circleMarker(pts[pts.length-1], { radius: 8, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).bindTooltip("End: " + fmtTime(data[data.length-1].recorded_at))
   ]).addTo(map);
   map.fitBounds(L.polyline(pts).getBounds(), { padding: [40, 40] });
   const stops = computeStops(data);
-  $("histInfo").textContent = "মোট " + data.length + "টি পয়েন্ট, " + stops.length + "টি জায়গায় থেমেছে — সবুজ = শুরু, লাল = শেষ।";
+  $("histInfo").textContent = "Total " + data.length + " points, stopped at " + stops.length + " places — green = start, red = end.";
   $("histList").innerHTML = stops.length
-    ? stops.map((s, i) => `<div><span><b id="stopName${i}">জায়গা খোঁজা হচ্ছে...</b><br>${fmtTime(s.from)} — ${fmtTime(s.to)}</span><span>${durText(s.to - s.from)}</span></div>`).join("")
-    : '<div><span>কোনো জায়গায় বেশিক্ষণ থামেনি — পুরো রাস্তা ম্যাপে আঁকা হয়েছে।</span></div>';
+    ? stops.map((s, i) => `<div><span><b id="stopName${i}">Finding place...</b><br>${fmtTime(s.from)} — ${fmtTime(s.to)}</span><span>${durText(s.to - s.from)}</span></div>`).join("")
+    : '<div><span>No long stops — full route is drawn on the map.</span></div>';
   for (let i = 0; i < stops.length; i++) {
     stops[i].name = await placeName(stops[i].lat, stops[i].lng);
     const el = $("stopName" + i); if (el) el.textContent = stops[i].name;
@@ -1288,7 +1346,7 @@ $("histLoad").addEventListener("click", async () => {
   histStops = stops; histStopsWorker = w.id;
   renderDetail();
   $("histModal").classList.add("hidden");
-  toast("হিস্টোরি ম্যাপে দেখানো হচ্ছে — জায়গার তালিকা কর্মীর কার্ডে আছে");
+  toast("History is shown on the map — place list is in the worker card");
 });
 
 function haversine(a, b){
@@ -1321,8 +1379,8 @@ function computeStops(data){
 }
 function durText(ms){
   const m = Math.round(ms/60000);
-  if (m < 60) return m + " মিনিট";
-  return Math.floor(m/60) + " ঘণ্টা " + (m%60) + " মিনিট";
+  if (m < 60) return m + " min";
+  return Math.floor(m/60) + " hr " + (m%60) + " min";
 }
 const placeCache = {};
 async function placeName(lat, lng){
@@ -1330,7 +1388,7 @@ async function placeName(lat, lng){
   if (placeCache[k]) return placeCache[k];
   let name = lat.toFixed(4) + ", " + lng.toFixed(4);
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16&accept-language=bn,en`);
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16&accept-language=en`);
     const j = await r.json();
     const a = j.address || {};
     name = a.suburb || a.neighbourhood || a.road || a.city_district || a.city || (j.display_name||name).split(",").slice(0,2).join(",");
@@ -1369,14 +1427,14 @@ async function loadChat(scroll){
     .limit(200);
   const list = $("chatList");
   if (error) {
-    list.innerHTML = '<p class="note">Chat chalu hoyni — supabase-update-v3.sql file ta SQL Editor e Run korun.</p>';
+    list.innerHTML = '<p class="note">Chat could not start — run supabase-update-v3.sql in the SQL Editor.</p>';
     return;
   }
   const msgs = data || [];
   msgs.forEach(m => seenMsgIds.add(m.id));
   list.innerHTML = msgs.length
     ? msgs.map(m => `<div class="msg ${m.sender_type === 'admin' ? 'me' : 'them'}">${esc(m.body)}<small>${fmtTime(m.created_at)}</small></div>`).join("")
-    : '<p class="note">Ekhono kono message nai. Niche likhe pathan.</p>';
+    : '<p class="note">No messages yet. Write below to send.</p>';
   if (scroll || msgs.length !== lastChatCount) list.scrollTop = list.scrollHeight;
   lastChatCount = msgs.length;
   await sb.from("chat_messages").update({ read_at: new Date().toISOString() })
@@ -1391,7 +1449,7 @@ async function sendChat(){
     sender_type: "admin", recipient_type: "worker", recipient_worker_id: chatWorkerId, body
   });
   $("chatSend").disabled = false;
-  if (error) { toast("Message jayni: " + error.message, true); return; }
+  if (error) { toast("Message not sent: " + error.message, true); return; }
   $("chatInput").value = "";
   loadChat(true);
 }
@@ -1400,7 +1458,7 @@ function showMsgToast(w, m){
   const el = document.createElement("div");
   el.className = "msg-toast";
   const body = String(m.body || "");
-  el.innerHTML = `<b>💬 ${esc(w.name)} message diyeche</b><span>${esc(body.length > 90 ? body.slice(0, 90) + "…" : body)}</span><small>Chat khulte ekhane chap din</small>`;
+  el.innerHTML = `<b>💬 ${esc(w.name)} sent a message</b><span>${esc(body.length > 90 ? body.slice(0, 90) + "…" : body)}</span><small>Tap here to open chat</small>`;
   el.addEventListener("click", () => { el.remove(); openChat(w.id); });
   wrap.appendChild(el);
   setTimeout(() => el.remove(), 15000);
@@ -1432,21 +1490,21 @@ $("chatInput").addEventListener("keydown", e => { if (e.key === "Enter") sendCha
 async function searchPlaces(){
   const q = $("placeSearchBox").value.trim();
   const box = $("placeResults");
-  if (!q) { toast("আগে জায়গার নাম লিখুন", true); return; }
+  if (!q) { toast("Enter a place name first", true); return; }
   box.classList.remove("hidden");
-  box.innerHTML = '<div class="ps-note">খোঁজা হচ্ছে...</div>';
+  box.innerHTML = '<div class="ps-note">Searching...</div>';
   try {
-    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=bn,en&countrycodes=bd&viewbox=90.20,23.95,90.55,23.65&bounded=0&q=" + encodeURIComponent(q);
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=en&countrycodes=bd&viewbox=90.20,23.95,90.55,23.65&bounded=0&q=" + encodeURIComponent(q);
     const r = await fetch(url);
     const data = await r.json();
     placeResultsData = Array.isArray(data) ? data : [];
     if (!placeResultsData.length) {
-      box.innerHTML = '<div class="ps-note">কোনো জায়গা পাওয়া যায়নি। আরেকভাবে লিখে চেষ্টা করুন।</div>';
+      box.innerHTML = '<div class="ps-note">No place found. Try another spelling.</div>';
       return;
     }
     box.innerHTML = placeResultsData.map((p, i) => `<button type="button" onclick="selectPlace(${i})">${esc(p.display_name || q)}</button>`).join("");
   } catch(e) {
-    box.innerHTML = '<div class="ps-note">Search হয়নি — ইন্টারনেট চেক করুন।</div>';
+    box.innerHTML = '<div class="ps-note">Search failed — check internet.</div>';
   }
 }
 function selectPlace(i){
@@ -1457,7 +1515,7 @@ function selectPlace(i){
   $("placeResults").classList.add("hidden");
   if (searchMarker) map.removeLayer(searchMarker);
   searchMarker = L.circleMarker([lat, lng], { radius: 11, color: "#fff", weight: 3, fillColor: "#ef4444", fillOpacity: 1 }).addTo(map);
-  searchMarker.bindPopup(`<b>${esc(p.display_name || "জায়গা")}</b><br><a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Google Map-এ খুলুন</a>`).openPopup();
+  searchMarker.bindPopup(`<b>${esc(p.display_name || "Place")}</b><br><a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Open in Google Map</a>`).openPopup();
   map.flyTo([lat, lng], 16);
 }
 
