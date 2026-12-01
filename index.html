@@ -885,14 +885,16 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <div class="modal-bg hidden" id="adminsModal">
   <div class="modal">
     <h2>Admins</h2>
-    <p class="note" style="margin-top:2px">Sub admin can view workers, history and messages, and add workers — but cannot delete, disable or reset passwords. First create the login in Supabase Dashboard &gt; Authentication &gt; Users, then add that email here.</p>
+    <p class="note" style="margin-top:2px">Sub admin can view workers, history and messages, and add workers — but cannot delete, disable or reset passwords. Create the sub admin login right here with an email and password.</p>
     <div id="adminsList" class="hist-list"></div>
     <label>Sub admin email</label>
     <input type="email" id="newAdminEmail" placeholder="e.g. helper@example.com" autocomplete="off">
+    <label>Sub admin password (at least 6 characters)</label>
+    <input type="text" id="newAdminPass" placeholder="Give this password to the sub admin" autocomplete="off">
     <div id="adminsResult"></div>
     <div class="btns">
       <button class="btn-dark" id="adminsClose">Close</button>
-      <button class="btn-green" id="adminsAdd">Add sub admin</button>
+      <button class="btn-green" id="adminsAdd">Create sub admin</button>
     </div>
   </div>
 </div>
@@ -1307,22 +1309,29 @@ async function removeSubAdmin(email){
 }
 $("adminsBtn").addEventListener("click", () => {
   if (adminRole !== "main") return;
-  $("adminsResult").innerHTML = ""; $("newAdminEmail").value = "";
+  $("adminsResult").innerHTML = ""; $("newAdminEmail").value = ""; $("newAdminPass").value = "";
   $("adminsModal").classList.remove("hidden"); loadAdmins();
 });
 $("adminsClose").addEventListener("click", () => $("adminsModal").classList.add("hidden"));
 $("adminsAdd").addEventListener("click", async () => {
   if (adminRole !== "main") return;
   const email = $("newAdminEmail").value.trim().toLowerCase();
+  const password = $("newAdminPass").value;
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("adminsResult").innerHTML = `<div class="err">Enter a valid email.</div>`; return; }
+  if (password.length < 6) { $("adminsResult").innerHTML = `<div class="err">Password must be at least 6 characters.</div>`; return; }
   if (email === adminEmail.toLowerCase()) { $("adminsResult").innerHTML = `<div class="err">This is your own main admin email.</div>`; return; }
-  const btn = $("adminsAdd"); btn.disabled = true; btn.textContent = "Adding...";
+  const btn = $("adminsAdd"); btn.disabled = true; btn.textContent = "Creating...";
+  const sb2 = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: su, error: suErr } = await sb2.auth.signUp({ email, password });
+  const already = suErr && /already|registered|exists/i.test(suErr.message || "");
+  if (suErr && !already) { btn.disabled = false; btn.textContent = "Create sub admin"; $("adminsResult").innerHTML = `<div class="err">Failed: ${esc(suErr.message)}</div>`; return; }
   if (adminEmail) await sb.from("admin_roles").upsert({ email: adminEmail.toLowerCase(), role: "main" }, { ignoreDuplicates: true });
   const { error } = await sb.from("admin_roles").upsert({ email, role: "sub" });
-  btn.disabled = false; btn.textContent = "Add sub admin";
+  btn.disabled = false; btn.textContent = "Create sub admin";
   if (error) { $("adminsResult").innerHTML = `<div class="err">Failed: ${esc(error.message)}</div>`; return; }
-  $("adminsResult").innerHTML = `<div class="ok">Sub admin added. They can now log in with this email.</div>`;
-  $("newAdminEmail").value = ""; loadAdmins();
+  const needsConfirm = !already && su && !su.session;
+  $("adminsResult").innerHTML = `<div class="ok">Sub admin created. They can log in with this email and password.${needsConfirm ? " If login says email not confirmed, turn off Confirm email in Supabase Authentication settings, or confirm the user in the dashboard." : ""}</div>`;
+  $("newAdminEmail").value = ""; $("newAdminPass").value = ""; loadAdmins();
 });
 $("addSave").addEventListener("click", async () => {
   const name = $("nwName").value.trim(), phone = $("nwPhone").value.trim();
