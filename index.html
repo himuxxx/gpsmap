@@ -823,11 +823,15 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <div class="modal-bg hidden" id="addModal">
   <div class="modal">
     <h2>নতুন কর্মী যোগ করুন</h2>
-    <p class="note" style="margin-top:2px">কর্মীর নাম দিলে একটা কোড তৈরি হবে। সেই কোড কর্মীর ফোনের অ্যাপে বসাতে হবে।</p>
+    <p class="note" style="margin-top:2px">কর্মীর জন্য Username আর Password তৈরি করে দিন। কর্মী অ্যাপে এই Username/Password দিয়ে login করবে।</p>
     <label>কর্মীর নাম *</label>
     <input type="text" id="nwName" placeholder="যেমন: রফিকুল ইসলাম">
     <label>মোবাইল নম্বর (ঐচ্ছিক)</label>
     <input type="text" id="nwPhone" placeholder="01XXXXXXXXX">
+    <label>Username * (ছোট হাতের letter, number)</label>
+    <input type="text" id="nwUser" placeholder="যেমন: rafiqul" autocomplete="off">
+    <label>Password * (কমপক্ষে ৪ অক্ষর)</label>
+    <input type="text" id="nwPass" placeholder="কর্মীকে এই password টা দেবেন" autocomplete="off">
     <div id="addResult"></div>
     <div class="btns">
       <button class="btn-dark" id="addCancel">বন্ধ করুন</button>
@@ -881,6 +885,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_UZgC7IiAaRsd0k9vuWgmlA_b9l8UhhU";
 const $ = id => document.getElementById(id);
 const ONLINE_MS = 3 * 60 * 1000;
 let sb = null, map = null, markers = {}, workers = [], selectedId = null, histLayer = null, refreshTimer = null;
+let histStops = [], histStopsWorker = null;
 const COLORS = ["#22c55e","#38bdf8","#f59e0b","#f472b6","#a78bfa","#fb7185","#34d399","#facc15","#60a5fa","#e879f9"];
 
 function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -1044,13 +1049,15 @@ function renderDetail(){
     <div class="row"><span>GPS নির্ভুলতা</span><b>${w.accuracy!=null ? Math.round(w.accuracy)+' মিটার' : '—'}</b></div>
     <div class="row"><span>গতি</span><b>${w.speed!=null ? (w.speed*3.6).toFixed(1)+' km/h' : '—'}</b></div>
     <div class="row"><span>মোবাইল</span><b>${esc(w.phone||'—')}</b></div>
-    <div class="row"><span>কোড</span><b style="letter-spacing:2px">${esc(w.code)}</b></div>
+    <div class="row"><span>Username</span><b>${w.username ? '@'+esc(w.username) : 'login তৈরি হয়নি'}</b></div>
     <div class="btns">
       ${w.lat!=null ? `<button class="btn-blue" onclick="window.open('https://www.google.com/maps?q=${w.lat},${w.lng}','_blank')">Google Map</button>` : ''}
       <button class="btn-dark" onclick="openHistory()">হিস্টোরি</button>
+      <button class="btn-dark" onclick="setWorkerLogin()">${w.username ? 'Password reset' : 'Login বানান'}</button>
       <button class="btn-dark" onclick="toggleActive()">${w.is_active?'বন্ধ করুন':'চালু করুন'}</button>
       <button class="btn-danger" onclick="deleteWorker()">মুছুন</button>
-    </div>`;
+    </div>
+    ${histStopsWorker === w.id && histStops.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">যেসব জায়গায় গেছে</b>${histStops.map(s => `<div class="row"><span>${esc(s.name||'')}</span><b>${durText(s.to-s.from)}</b></div>`).join("")}</div>` : ''}`;
   card.classList.remove("hidden");
 }
 function closeDetail(){ selectedId = null; $("detailCard").classList.add("hidden"); renderList(); clearHistory(); }
@@ -1071,28 +1078,37 @@ async function deleteWorker(){
 
 // ---------- Add worker ----------
 $("addWorkerBtn").addEventListener("click", () => {
-  $("nwName").value = ""; $("nwPhone").value = ""; $("addResult").innerHTML = "";
+  $("nwName").value = ""; $("nwPhone").value = ""; $("nwUser").value = ""; $("nwPass").value = ""; $("addResult").innerHTML = "";
   $("addModal").classList.remove("hidden"); $("nwName").focus();
 });
 $("addCancel").addEventListener("click", () => $("addModal").classList.add("hidden"));
 $("addSave").addEventListener("click", async () => {
   const name = $("nwName").value.trim(), phone = $("nwPhone").value.trim();
+  const username = $("nwUser").value.trim().toLowerCase(), password = $("nwPass").value;
   if (!name) { toast("কর্মীর নাম দিন", true); return; }
+  if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username এ ছোট হাতের letter/number দিন (৩-৩০ অক্ষর)", true); return; }
+  if (password.length < 4) { toast("Password কমপক্ষে ৪ অক্ষর দিন", true); return; }
   const btn = $("addSave"); btn.disabled = true; btn.textContent = "যোগ হচ্ছে...";
-  let done = false;
-  for (let i = 0; i < 5 && !done; i++) {
-    const code = genCode();
-    const { error } = await sb.from("workers").insert({ name, phone, code });
-    if (!error) {
-      done = true;
-      $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> যোগ হয়েছে। নিচের কোডটা তার ফোনের অ্যাপে বসাতে হবে:</p><div class="bigcode">${code}</div><p class="note">কোডটা কর্মীকে দিয়ে দিন। কোড বদলাতে চাইলে কর্মী মুছে আবার যোগ করুন।</p>`;
-      refresh();
-    } else if (!String(error.message).includes("duplicate")) {
-      $("addResult").innerHTML = `<div class="err">হয়নি: ${esc(error.message)}</div>`; done = true;
-    }
+  const { error } = await sb.rpc("admin_create_worker", { p_name: name, p_phone: phone, p_username: username, p_password: password });
+  if (!error) {
+    $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> যোগ হয়েছে। কর্মীকে এই Username আর Password টা দিয়ে দিন:</p><div class="bigcode" style="font-size:22px;letter-spacing:1px">@${esc(username)}</div><p class="note">কর্মী অ্যাপে Username/Password দিয়ে login করলেই তার লোকেশন আসতে শুরু করবে। Password ভুলে গেলে কর্মীর কার্ড থেকে reset করা যাবে।</p>`;
+    refresh();
+  } else {
+    $("addResult").innerHTML = `<div class="err">হয়নি: ${esc(error.message)}</div>`;
   }
   btn.disabled = false; btn.textContent = "যোগ করুন";
 });
+
+async function setWorkerLogin(){
+  const w = workers.find(x => x.id === selectedId); if (!w) return;
+  const username = prompt("Username দিন (ছোট হাতের letter/number):", w.username || "");
+  if (username === null) return;
+  const password = prompt("নতুন Password দিন (কমপক্ষে ৪ অক্ষর):");
+  if (password === null) return;
+  const { error } = await sb.rpc("admin_set_worker_login", { p_worker_id: w.id, p_username: username.trim().toLowerCase(), p_password: password });
+  if (error) toast("হয়নি: " + error.message, true);
+  else { toast("Login তৈরি হয়েছে — কর্মীকে নতুন Username/Password জানিয়ে দিন"); refresh(); }
+}
 
 // ---------- History ----------
 function openHistory(){
@@ -1122,12 +1138,68 @@ $("histLoad").addEventListener("click", async () => {
     L.circleMarker(pts[pts.length-1], { radius: 8, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).bindTooltip("শেষ: " + fmtTime(data[data.length-1].recorded_at))
   ]).addTo(map);
   map.fitBounds(L.polyline(pts).getBounds(), { padding: [40, 40] });
-  $("histInfo").textContent = "মোট " + data.length + "টি পয়েন্ট — সবুজ = শুরু, লাল = শেষ। ম্যাপে রাস্তা আঁকা হয়েছে।";
-  $("histList").innerHTML = data.filter((_, i) => i % Math.ceil(data.length/40 || 1) === 0)
-    .map(p => `<div><span>${fmtTime(p.recorded_at)}</span><span>${p.battery!=null ? '🔋'+p.battery+'%' : ''}</span></div>`).join("");
+  const stops = computeStops(data);
+  $("histInfo").textContent = "মোট " + data.length + "টি পয়েন্ট, " + stops.length + "টি জায়গায় থেমেছে — সবুজ = শুরু, লাল = শেষ।";
+  $("histList").innerHTML = stops.length
+    ? stops.map((s, i) => `<div><span><b id="stopName${i}">জায়গা খোঁজা হচ্ছে...</b><br>${fmtTime(s.from)} — ${fmtTime(s.to)}</span><span>${durText(s.to - s.from)}</span></div>`).join("")
+    : '<div><span>কোনো জায়গায় বেশিক্ষণ থামেনি — পুরো রাস্তা ম্যাপে আঁকা হয়েছে।</span></div>';
+  for (let i = 0; i < stops.length; i++) {
+    stops[i].name = await placeName(stops[i].lat, stops[i].lng);
+    const el = $("stopName" + i); if (el) el.textContent = stops[i].name;
+  }
+  histStops = stops; histStopsWorker = w.id;
+  renderDetail();
   $("histModal").classList.add("hidden");
-  toast("হিস্টোরি ম্যাপে দেখানো হচ্ছে — বন্ধ করতে কর্মীর কার্ডের ✕ চাপুন");
+  toast("হিস্টোরি ম্যাপে দেখানো হচ্ছে — জায়গার তালিকা কর্মীর কার্ডে আছে");
 });
+
+function haversine(a, b){
+  const R = 6371000, dLat = (b.lat-a.lat)*Math.PI/180, dLng = (b.lng-a.lng)*Math.PI/180;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function computeStops(data){
+  const stops = [];
+  let cluster = [data[0]];
+  const flush = () => {
+    if (cluster.length > 1) {
+      const from = new Date(cluster[0].recorded_at).getTime();
+      const to = new Date(cluster[cluster.length-1].recorded_at).getTime();
+      if (to - from >= 240000) {
+        stops.push({
+          lat: cluster.reduce((s,p)=>s+p.lat,0)/cluster.length,
+          lng: cluster.reduce((s,p)=>s+p.lng,0)/cluster.length,
+          from, to
+        });
+      }
+    }
+  };
+  for (let i = 1; i < data.length; i++) {
+    if (haversine(cluster[0], data[i]) <= 120) cluster.push(data[i]);
+    else { flush(); cluster = [data[i]]; }
+  }
+  flush();
+  return stops;
+}
+function durText(ms){
+  const m = Math.round(ms/60000);
+  if (m < 60) return m + " মিনিট";
+  return Math.floor(m/60) + " ঘণ্টা " + (m%60) + " মিনিট";
+}
+const placeCache = {};
+async function placeName(lat, lng){
+  const k = lat.toFixed(3) + "," + lng.toFixed(3);
+  if (placeCache[k]) return placeCache[k];
+  let name = lat.toFixed(4) + ", " + lng.toFixed(4);
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16&accept-language=bn,en`);
+    const j = await r.json();
+    const a = j.address || {};
+    name = a.suburb || a.neighbourhood || a.road || a.city_district || a.city || (j.display_name||name).split(",").slice(0,2).join(",");
+  } catch(e) { /* net na thakle coordinate dekhabe */ }
+  placeCache[k] = name;
+  return name;
+}
 function clearHistory(){ if (histLayer) { map.removeLayer(histLayer); histLayer = null; } }
 
 $("searchBox").addEventListener("input", renderList);
