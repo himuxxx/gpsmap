@@ -829,6 +829,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <span class="chip">Total workers <b id="statTotal">0</b></span>
       <span class="chip"><span class="dot" style="background:var(--accent)"></span>Online <b id="statOnline">0</b></span>
       <span class="chip hide-sm"><span class="dot" style="background:#64748b"></span>Offline <b id="statOffline">0</b></span>
+      <span class="chip hide-sm" id="roleChip">Admin</span>
+      <button class="btn-dark hidden" id="adminsBtn" style="padding:8px 14px">Admins</button>
       <button class="btn-dark" id="logoutBtn" style="padding:8px 14px">Logout</button>
     </div>
   </div>
@@ -875,6 +877,22 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="btns">
       <button class="btn-dark" id="addCancel">Close</button>
       <button class="btn-green" id="addSave">Add</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Admins modal (main admin only) ===== -->
+<div class="modal-bg hidden" id="adminsModal">
+  <div class="modal">
+    <h2>Admins</h2>
+    <p class="note" style="margin-top:2px">Sub admin can view workers, history and messages, and add workers — but cannot delete, disable or reset passwords. First create the login in Supabase Dashboard &gt; Authentication &gt; Users, then add that email here.</p>
+    <div id="adminsList" class="hist-list"></div>
+    <label>Sub admin email</label>
+    <input type="email" id="newAdminEmail" placeholder="e.g. helper@example.com" autocomplete="off">
+    <div id="adminsResult"></div>
+    <div class="btns">
+      <button class="btn-dark" id="adminsClose">Close</button>
+      <button class="btn-green" id="adminsAdd">Add sub admin</button>
     </div>
   </div>
 </div>
@@ -944,6 +962,7 @@ let sb = null, map = null, markers = {}, workers = [], selectedId = null, histLa
 let histStops = [], histStopsWorker = null;
 let searchMarker = null, placeResultsData = [], distLayer = null;
 let adminLoc = null, adminMarker = null, adminWatchId = null, lastAdminSave = 0, lastSavedAdminLoc = null, adminLocWarned = false;
+let adminRole = "sub", adminEmail = "";
 let chatWorkerId = null, chatTimer = null, lastChatCount = -1;
 let msgPollTimer = null, msgPollSeeded = false;
 const seenMsgIds = new Set();
@@ -1005,10 +1024,19 @@ $("loginForm").addEventListener("submit", async e => {
 $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); });
 
 // ---------- Main ----------
-function enterMain(){
+async function loadAdminRole(){
+  const { data: sess } = await sb.auth.getSession();
+  adminEmail = (sess && sess.session && sess.session.user && sess.session.user.email) || "";
+  const { data, error } = await sb.rpc("current_admin_role");
+  adminRole = error ? "main" : (data === "main" ? "main" : "sub");
+  $("roleChip").textContent = adminRole === "main" ? "Main Admin" : "Sub Admin";
+  $("adminsBtn").classList.toggle("hidden", adminRole !== "main");
+}
+async function enterMain(){
   show("mainScreen");
   if (!map) initMap();
-  startAdminLocation();
+  await loadAdminRole();
+  if (adminRole === "main") startAdminLocation();
   refresh();
   stopAuto();
   refreshTimer = setInterval(refresh, 10000);
@@ -1056,7 +1084,7 @@ function renderAdminMarker(){
   }
   const pos = [adminLoc.lat, adminLoc.lng];
   const icon = L.divIcon({
-    html: `<div class="marker-pin"><div class="bubble" style="background:#a78bfa">A</div><div class="tail" style="border-top:10px solid #a78bfa"></div><div class="lbl">Admin (Me)</div></div>`,
+    html: `<div class="marker-pin"><div class="bubble" style="background:#a78bfa">A</div><div class="tail" style="border-top:10px solid #a78bfa"></div><div class="lbl">${adminRole === "main" ? "Admin (Me)" : "Admin"}</div></div>`,
     className: "", iconSize: [90, 64], iconAnchor: [45, 44]
   });
   if (adminMarker) { adminMarker.setLatLng(pos); adminMarker.setIcon(icon); }
@@ -1079,7 +1107,7 @@ async function refresh(){
     sb.from("admin_locations").select("*").eq("id", 1).maybeSingle()
   ]);
   if (e1 || e2) { $("refreshTag").textContent = "Data could not load — retrying"; return; }
-  if (adminRes && !adminRes.error && adminRes.data && !adminLoc) adminLoc = adminRes.data;
+  if (adminRes && !adminRes.error && adminRes.data && (adminRole !== "main" || !adminLoc)) adminLoc = adminRes.data;
   const byId = {};
   (latest || []).forEach(l => byId[l.worker_id] = l);
   workers = (ws || []).map(w => ({ ...w, ...(byId[w.id] || {}), worker_id: w.id }));
@@ -1199,11 +1227,11 @@ function renderDetail(){
       ${w.lat!=null ? `<button class="btn-blue" onclick="window.open('https://www.google.com/maps?q=${w.lat},${w.lng}','_blank')">Google Map</button>` : ''}
       <button class="btn-dark" onclick="openHistory()">History</button>
       <button class="btn-dark" onclick="openChat()">Message</button>
-      <button class="btn-dark" onclick="setWorkerLogin()">${w.username ? 'Password reset' : 'Create login'}</button>
+      ${adminRole === "main" ? `<button class="btn-dark" onclick="setWorkerLogin()">${w.username ? 'Password reset' : 'Create login'}</button>
       <button class="btn-dark" onclick="toggleActive()">${w.is_active?'Disable':'Enable'}</button>
-      <button class="btn-danger" onclick="deleteWorker()">Delete</button>
+      <button class="btn-danger" onclick="deleteWorker()">Delete</button>` : ""}
     </div>
-    ${(adminDist != null || dists.length) ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">Straight-line distance</b>${adminDist != null ? `<div class="row"><span>Admin (Me)</span><b>${distText(adminDist)}</b></div>` : ''}${dists.map(d => `<div class="row"><span>${esc(d.name)}</span><b>${distText(d.meters)}</b></div>`).join("")}</div>` : ''}
+    ${(adminDist != null || dists.length) ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">Straight-line distance</b>${adminDist != null ? `<div class="row"><span>${adminRole === "main" ? "Admin (Me)" : "Admin"}</span><b>${distText(adminDist)}</b></div>` : ''}${dists.map(d => `<div class="row"><span>${esc(d.name)}</span><b>${distText(d.meters)}</b></div>`).join("")}</div>` : ''}
     ${histStopsWorker === w.id && histStops.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b style="font-size:14px">Places visited</b>${histStops.map(s => `<div class="row"><span>${esc(s.name||'')}</span><b>${durText(s.to-s.from)}</b></div>`).join("")}</div>` : ''}`;
   card.classList.remove("hidden");
   renderDistances();
@@ -1211,6 +1239,7 @@ function renderDetail(){
 function closeDetail(){ selectedId = null; $("detailCard").classList.add("hidden"); renderList(); clearHistory(); renderDistances(); }
 
 async function toggleActive(){
+  if (adminRole !== "main") { toast("Only main admin can disable or enable workers", true); return; }
   const w = workers.find(x => x.id === selectedId); if (!w) return;
   const { error } = await sb.from("workers").update({ is_active: !w.is_active }).eq("id", w.id);
   if (error) toast("Failed: " + error.message, true);
@@ -1236,6 +1265,7 @@ function resizeImageFile(file){
   });
 }
 async function deleteWorker(){
+  if (adminRole !== "main") { toast("Only main admin can delete workers", true); return; }
   const w = workers.find(x => x.id === selectedId); if (!w) return;
   if (!confirm(w.name + " — delete this worker? All their location history will also be deleted.")) return;
   const { error } = await sb.from("workers").delete().eq("id", w.id);
@@ -1260,14 +1290,50 @@ $("addWorkerBtn").addEventListener("click", () => {
   $("addModal").classList.remove("hidden"); $("nwName").focus();
 });
 $("addCancel").addEventListener("click", () => $("addModal").classList.add("hidden"));
+
+// ---------- Admins (main admin only) ----------
+async function loadAdmins(){
+  const { data, error } = await sb.from("admin_roles").select("*").order("created_at", { ascending: true });
+  if (error) { $("adminsList").innerHTML = `<div class="err">Failed: ${esc(error.message)}</div>`; return; }
+  const rows = data || [];
+  $("adminsList").innerHTML = rows.length ? rows.map(a => `<div class="row"><span>${esc(a.email)}</span><b>${a.role === "main" ? "Main Admin" : "Sub Admin"}</b>${a.role === "sub" ? `<button class="btn-danger" style="padding:4px 10px" onclick="removeSubAdmin('${esc(a.email)}')">Remove</button>` : ""}</div>`).join("") : `<div class="note">No sub admin yet. You are the main admin.</div>`;
+}
+async function removeSubAdmin(email){
+  if (adminRole !== "main") return;
+  if (!confirm(email + " — remove this sub admin?")) return;
+  const { error } = await sb.from("admin_roles").delete().eq("email", email).eq("role", "sub");
+  if (error) toast("Failed: " + error.message, true);
+  else { toast("Sub admin removed"); loadAdmins(); }
+}
+$("adminsBtn").addEventListener("click", () => {
+  if (adminRole !== "main") return;
+  $("adminsResult").innerHTML = ""; $("newAdminEmail").value = "";
+  $("adminsModal").classList.remove("hidden"); loadAdmins();
+});
+$("adminsClose").addEventListener("click", () => $("adminsModal").classList.add("hidden"));
+$("adminsAdd").addEventListener("click", async () => {
+  if (adminRole !== "main") return;
+  const email = $("newAdminEmail").value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("adminsResult").innerHTML = `<div class="err">Enter a valid email.</div>`; return; }
+  if (email === adminEmail.toLowerCase()) { $("adminsResult").innerHTML = `<div class="err">This is your own main admin email.</div>`; return; }
+  const btn = $("adminsAdd"); btn.disabled = true; btn.textContent = "Adding...";
+  if (adminEmail) await sb.from("admin_roles").upsert({ email: adminEmail.toLowerCase(), role: "main" }, { ignoreDuplicates: true });
+  const { error } = await sb.from("admin_roles").upsert({ email, role: "sub" });
+  btn.disabled = false; btn.textContent = "Add sub admin";
+  if (error) { $("adminsResult").innerHTML = `<div class="err">Failed: ${esc(error.message)}</div>`; return; }
+  $("adminsResult").innerHTML = `<div class="ok">Sub admin added. They can now log in with this email.</div>`;
+  $("newAdminEmail").value = ""; loadAdmins();
+});
 $("addSave").addEventListener("click", async () => {
   const name = $("nwName").value.trim(), phone = $("nwPhone").value.trim();
   const username = $("nwUser").value.trim().toLowerCase(), password = $("nwPass").value;
   if (!name) { toast("Enter worker name", true); return; }
   if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username must be lowercase letters/numbers (3-30 characters)", true); return; }
   if (password.length < 4) { toast("Password must be at least 4 characters", true); return; }
-  if (workers.some(w => (w.username || "").toLowerCase() === username)) {
-    $("addResult").innerHTML = `<div class="err">This username already exists. Delete that worker first, or use another username.</div>`;
+  await refresh();
+  const existing = workers.find(w => (w.username || "").toLowerCase() === username);
+  if (existing) {
+    $("addResult").innerHTML = `<div class="err">Username @${esc(username)} is already used by ${esc(existing.name)}. Delete that worker first, or use another username.</div>`;
     return;
   }
   const btn = $("addSave"); btn.disabled = true; btn.textContent = "Adding...";
@@ -1286,6 +1352,7 @@ $("addSave").addEventListener("click", async () => {
 });
 
 async function setWorkerLogin(){
+  if (adminRole !== "main") { toast("Only main admin can reset worker password", true); return; }
   const w = workers.find(x => x.id === selectedId); if (!w) return;
   const username = prompt("Enter username (lowercase letters/numbers):", w.username || "");
   if (username === null) return;
