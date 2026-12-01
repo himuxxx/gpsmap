@@ -1266,6 +1266,10 @@ $("addSave").addEventListener("click", async () => {
   if (!name) { toast("Enter worker name", true); return; }
   if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username must be lowercase letters/numbers (3-30 characters)", true); return; }
   if (password.length < 4) { toast("Password must be at least 4 characters", true); return; }
+  if (workers.some(w => (w.username || "").toLowerCase() === username)) {
+    $("addResult").innerHTML = `<div class="err">This username already exists. Delete that worker first, or use another username.</div>`;
+    return;
+  }
   const btn = $("addSave"); btn.disabled = true; btn.textContent = "Adding...";
   const { data: newWorkerId, error } = await sb.rpc("admin_create_worker", { p_name: name, p_phone: phone, p_username: username, p_password: password });
   if (!error) {
@@ -1276,7 +1280,7 @@ $("addSave").addEventListener("click", async () => {
     $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> added. Give the worker this username and password:</p><div class="bigcode" style="font-size:22px;letter-spacing:1px">@${esc(username)}</div><p class="note">Once the worker logs in to the app with this username/password, their location will start coming. If they forget the password, reset it from the worker card.</p>`;
     refresh();
   } else {
-    $("addResult").innerHTML = `<div class="err">Failed: ${esc(error.message)}</div>`;
+    $("addResult").innerHTML = `<div class="err">${error.message && error.message.includes("workers_username_unique") ? "This username already exists. Delete that worker first, or use another username." : "Failed: " + esc(error.message)}</div>`;
   }
   btn.disabled = false; btn.textContent = "Add";
 });
