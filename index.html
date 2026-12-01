@@ -720,6 +720,15 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .mapwrap { flex: 1; position: relative; min-width: 0; }
   #map { position: absolute; inset: 0; }
   .refresh-tag { position: absolute; top: 12px; right: 12px; z-index: 600; background: #0f172acc; border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; font-size: 12.5px; color: var(--muted); }
+  .place-search { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 650; width: min(500px, calc(100% - 330px)); }
+  .place-search .ps-row { display: flex; gap: 8px; background: #0f172ae6; border: 1px solid var(--line); border-radius: 14px; padding: 8px; box-shadow: 0 10px 30px #0008; }
+  .place-search input { flex: 1; min-width: 0; background: #0b1220; border: 1px solid var(--line); color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  .place-search button { padding: 10px 16px; white-space: nowrap; }
+  .ps-results { margin-top: 8px; background: #0f172af2; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 14px 34px #0009; max-height: 320px; overflow-y: auto; }
+  .ps-results button { display: block; width: 100%; text-align: left; background: transparent; color: #e2e8f0; border: 0; border-bottom: 1px solid #ffffff12; border-radius: 0; padding: 11px 13px; font-size: 13.5px; line-height: 1.45; }
+  .ps-results button:hover { background: #ffffff10; }
+  .ps-results .ps-note { padding: 12px 13px; color: var(--muted); font-size: 13.5px; }
+  @media (max-width: 820px) { .place-search { left: 12px; right: 12px; transform: none; width: auto; top: 58px; } }
   .detail { position: absolute; left: 12px; bottom: 12px; z-index: 600; width: 320px; max-width: calc(100% - 24px); background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 16px 40px #000a; }
   .detail h3 { font-size: 17px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
   .detail .row { display: flex; justify-content: space-between; font-size: 13.5px; padding: 4px 0; border-bottom: 1px dashed #ffffff14; }
@@ -813,6 +822,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </aside>
     <div class="mapwrap">
       <div id="map"></div>
+      <div class="place-search">
+        <div class="ps-row">
+          <input type="text" id="placeSearchBox" placeholder="ম্যাপে জায়গা খুঁজুন... যেমন: Mirpur 10">
+          <button class="btn-green" id="placeSearchBtn">খুঁজুন</button>
+        </div>
+        <div class="ps-results hidden" id="placeResults"></div>
+      </div>
       <div class="refresh-tag" id="refreshTag">লোড হচ্ছে...</div>
       <div class="detail hidden" id="detailCard"></div>
     </div>
@@ -886,6 +902,7 @@ const $ = id => document.getElementById(id);
 const ONLINE_MS = 3 * 60 * 1000;
 let sb = null, map = null, markers = {}, workers = [], selectedId = null, histLayer = null, refreshTimer = null;
 let histStops = [], histStopsWorker = null;
+let searchMarker = null, placeResultsData = [];
 const COLORS = ["#22c55e","#38bdf8","#f59e0b","#f472b6","#a78bfa","#fb7185","#34d399","#facc15","#60a5fa","#e879f9"];
 
 function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -1202,7 +1219,43 @@ async function placeName(lat, lng){
 }
 function clearHistory(){ if (histLayer) { map.removeLayer(histLayer); histLayer = null; } }
 
+// ---------- Map place search ----------
+async function searchPlaces(){
+  const q = $("placeSearchBox").value.trim();
+  const box = $("placeResults");
+  if (!q) { toast("আগে জায়গার নাম লিখুন", true); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = '<div class="ps-note">খোঁজা হচ্ছে...</div>';
+  try {
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=bn,en&viewbox=88.0,26.7,92.7,20.5&bounded=0&q=" + encodeURIComponent(q);
+    const r = await fetch(url);
+    const data = await r.json();
+    placeResultsData = Array.isArray(data) ? data : [];
+    if (!placeResultsData.length) {
+      box.innerHTML = '<div class="ps-note">কোনো জায়গা পাওয়া যায়নি। আরেকভাবে লিখে চেষ্টা করুন।</div>';
+      return;
+    }
+    box.innerHTML = placeResultsData.map((p, i) => `<button type="button" onclick="selectPlace(${i})">${esc(p.display_name || q)}</button>`).join("");
+  } catch(e) {
+    box.innerHTML = '<div class="ps-note">Search হয়নি — ইন্টারনেট চেক করুন।</div>';
+  }
+}
+function selectPlace(i){
+  const p = placeResultsData[i];
+  if (!p || !map) return;
+  const lat = parseFloat(p.lat), lng = parseFloat(p.lon);
+  if (isNaN(lat) || isNaN(lng)) return;
+  $("placeResults").classList.add("hidden");
+  if (searchMarker) map.removeLayer(searchMarker);
+  searchMarker = L.circleMarker([lat, lng], { radius: 11, color: "#fff", weight: 3, fillColor: "#ef4444", fillOpacity: 1 }).addTo(map);
+  searchMarker.bindPopup(`<b>${esc(p.display_name || "জায়গা")}</b><br><a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Google Map-এ খুলুন</a>`).openPopup();
+  map.flyTo([lat, lng], 16);
+}
+
 $("searchBox").addEventListener("input", renderList);
+$("placeSearchBtn").addEventListener("click", searchPlaces);
+$("placeSearchBox").addEventListener("keydown", e => { if (e.key === "Enter") searchPlaces(); });
+$("placeSearchBox").addEventListener("input", () => { if (!$("placeSearchBox").value.trim()) $("placeResults").classList.add("hidden"); });
 $("menuBtn").addEventListener("click", () => $("sidebar").classList.toggle("open"));
 
 // ---------- Boot ----------
