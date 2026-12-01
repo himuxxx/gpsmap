@@ -756,6 +756,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .msg.me { align-self: flex-end; background: #14532d; }
   .msg.them { align-self: flex-start; background: #0b1220; border: 1px solid var(--line); }
   .msg small { display: block; color: #94a3b8; font-size: 11px; margin-top: 3px; }
+  .msg-toasts { position: fixed; top: 16px; right: 16px; z-index: 3000; display: flex; flex-direction: column; gap: 10px; max-width: min(360px, 92vw); }
+  .msg-toast { background: #0f172a; border: 1px solid #22c55e; border-left: 5px solid #22c55e; border-radius: 14px; padding: 12px 14px; box-shadow: 0 14px 34px #000c; cursor: pointer; animation: msgIn .25s ease-out; }
+  .msg-toast b { display: block; font-size: 14.5px; margin-bottom: 3px; }
+  .msg-toast span { display: block; color: #cbd5e1; font-size: 13.5px; line-height: 1.45; word-break: break-word; }
+  .msg-toast small { display: block; color: #4ade80; font-size: 11.5px; margin-top: 5px; }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
   .chat-row { display: flex; gap: 8px; margin-top: 12px; }
   .chat-row input { flex: 1; min-width: 0; }
   .hist-list { margin-top: 12px; max-height: 180px; overflow-y: auto; font-size: 13px; }
@@ -879,6 +885,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   </div>
 </div>
 
+<div class="msg-toasts" id="msgToasts"></div>
+
 <!-- ===== Chat modal ===== -->
 <div class="modal-bg hidden" id="chatModal">
   <div class="modal">
@@ -928,6 +936,8 @@ let histStops = [], histStopsWorker = null;
 let searchMarker = null, placeResultsData = [], distLayer = null;
 let adminLoc = null, adminMarker = null, adminWatchId = null, lastAdminSave = 0, lastSavedAdminLoc = null, adminLocWarned = false;
 let chatWorkerId = null, chatTimer = null, lastChatCount = -1;
+let msgPollTimer = null, msgPollSeeded = false;
+const seenMsgIds = new Set();
 const COLORS = ["#22c55e","#38bdf8","#f59e0b","#f472b6","#a78bfa","#fb7185","#34d399","#facc15","#60a5fa","#e879f9"];
 
 function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -993,6 +1003,9 @@ function enterMain(){
   refresh();
   stopAuto();
   refreshTimer = setInterval(refresh, 10000);
+  pollIncomingMessages();
+  if (msgPollTimer) clearInterval(msgPollTimer);
+  msgPollTimer = setInterval(pollIncomingMessages, 5000);
   try {
     sb.channel("loc-live")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "locations" }, () => refresh())
@@ -1002,6 +1015,7 @@ function enterMain(){
 function stopAuto(){
   if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
   if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  if (msgPollTimer) { clearInterval(msgPollTimer); msgPollTimer = null; }
 }
 
 function startAdminLocation(){
@@ -1327,7 +1341,8 @@ async function placeName(lat, lng){
 function clearHistory(){ if (histLayer) { map.removeLayer(histLayer); histLayer = null; } }
 
 // ---------- Admin <-> Worker chat ----------
-function openChat(){
+function openChat(workerId){
+  if (workerId) selectWorker(workerId);
   const w = workers.find(x => x.id === selectedId);
   if (!w) return;
   chatWorkerId = w.id;
@@ -1358,6 +1373,7 @@ async function loadChat(scroll){
     return;
   }
   const msgs = data || [];
+  msgs.forEach(m => seenMsgIds.add(m.id));
   list.innerHTML = msgs.length
     ? msgs.map(m => `<div class="msg ${m.sender_type === 'admin' ? 'me' : 'them'}">${esc(m.body)}<small>${fmtTime(m.created_at)}</small></div>`).join("")
     : '<p class="note">Ekhono kono message nai. Niche likhe pathan.</p>';
@@ -1378,6 +1394,35 @@ async function sendChat(){
   if (error) { toast("Message jayni: " + error.message, true); return; }
   $("chatInput").value = "";
   loadChat(true);
+}
+function showMsgToast(w, m){
+  const wrap = $("msgToasts");
+  const el = document.createElement("div");
+  el.className = "msg-toast";
+  const body = String(m.body || "");
+  el.innerHTML = `<b>💬 ${esc(w.name)} message diyeche</b><span>${esc(body.length > 90 ? body.slice(0, 90) + "…" : body)}</span><small>Chat khulte ekhane chap din</small>`;
+  el.addEventListener("click", () => { el.remove(); openChat(w.id); });
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 15000);
+}
+async function pollIncomingMessages(){
+  if (!sb) return;
+  try {
+    const { data, error } = await sb.from("chat_messages")
+      .select("id,sender_worker_id,body,created_at")
+      .eq("sender_type", "worker").eq("recipient_type", "admin").is("read_at", null)
+      .order("created_at", { ascending: true })
+      .limit(20);
+    if (error || !data) return;
+    const fresh = data.filter(m => !seenMsgIds.has(m.id));
+    data.forEach(m => seenMsgIds.add(m.id));
+    if (!msgPollSeeded) { msgPollSeeded = true; return; }
+    fresh.forEach(m => {
+      if (chatWorkerId && chatWorkerId === m.sender_worker_id) return;
+      const w = workers.find(x => x.id === m.sender_worker_id) || { id: m.sender_worker_id, name: "Worker" };
+      showMsgToast(w, m);
+    });
+  } catch(e) { /* porer poll e abar try hobe */ }
 }
 $("chatClose").addEventListener("click", closeChat);
 $("chatSend").addEventListener("click", sendChat);
