@@ -734,10 +734,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .ps-results button:hover { background: #ffffff10; }
   .ps-results .ps-note { padding: 12px 13px; color: var(--muted); font-size: 13.5px; }
   @media (max-width: 820px) { .place-search { left: 12px; right: 12px; transform: none; width: auto; top: 58px; } }
-  .detail { position: absolute; left: 12px; bottom: 12px; z-index: 700; width: 320px; max-width: calc(100% - 24px); max-height: calc(100% - 84px); overflow-y: auto; background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 16px 40px #000a; }
+  .detail { position: absolute; left: 12px; bottom: 12px; z-index: 700; width: 320px; max-width: calc(100% - 24px); background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: 0 16px 40px #000a; }
   .photo-preview { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; margin-top: 8px; }
-  .detail h3 { font-size: 17px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: -16px; padding-top: 16px; background: var(--panel2); z-index: 2; }
-  .detail .row { display: flex; justify-content: space-between; font-size: 13.5px; padding: 4px 0; border-bottom: 1px dashed #ffffff14; }
+  .detail h3 { font-size: 17px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .detail .row { display: flex; justify-content: space-between; font-size: 13.5px; padding: 3px 0; border-bottom: 1px dashed #ffffff14; }
   .detail .row span:first-child { color: var(--muted); }
   .detail .btns { display: flex; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
   .detail .btns button { flex: 1; padding: 9px 6px; font-size: 13.5px; min-width: 90px; }
@@ -868,6 +868,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <input type="text" id="nwUser" placeholder="e.g. rafiqul" autocomplete="off">
     <label>Password * (at least 4 characters)</label>
     <input type="text" id="nwPass" placeholder="Give this password to the worker" autocomplete="off">
+    <label>Photo (optional)</label>
+    <input type="file" id="nwPhoto" accept="image/*">
+    <img id="nwPhotoPreview" class="photo-preview hidden" alt="">
     <div id="addResult"></div>
     <div class="btns">
       <button class="btn-dark" id="addCancel">Close</button>
@@ -1038,7 +1041,7 @@ function startAdminLocation(){
       try {
         await sb.from("admin_locations").upsert({ id: 1, lat: adminLoc.lat, lng: adminLoc.lng, accuracy: adminLoc.accuracy, updated_at: adminLoc.updated_at });
       } catch(e) { /* v3 SQL na cholle local marker tobu dekhabe */ }
-      if (selectedId && !(document.activeElement && document.activeElement.id === "editName")) renderDetail();
+      if (selectedId) renderDetail();
     }
   }, () => {
     if (!adminLocWarned) { adminLocWarned = true; toast("Allow browser Location permission to see Admin location", true); }
@@ -1192,15 +1195,6 @@ function renderDetail(){
     <div class="row"><span>Speed</span><b>${w.speed!=null ? (w.speed*3.6).toFixed(1)+' km/h' : '—'}</b></div>
     <div class="row"><span>Mobile</span><b>${esc(w.phone||'—')}</b></div>
     <div class="row"><span>Username</span><b>${w.username ? '@'+esc(w.username) : 'login not created'}</b></div>
-    <div class="edit-box">
-      <b style="font-size:14px">Name edit</b>
-      <input type="text" id="editName" value="${esc(w.name)}">
-      <div class="btns"><button class="btn-green" onclick="saveWorkerName()">Save name</button></div>
-      <b style="font-size:14px;display:block;margin-top:14px">Photo</b>
-      ${w.avatar_data ? `<img class="photo-preview" src="${esc(w.avatar_data)}" alt="">` : ''}
-      <input type="file" accept="image/*" onchange="uploadWorkerPhoto(this)">
-      ${w.avatar_data ? `<div class="btns"><button class="btn-dark" onclick="removeWorkerPhoto()">Remove photo</button></div>` : ''}
-    </div>
     <div class="btns">
       ${w.lat!=null ? `<button class="btn-blue" onclick="window.open('https://www.google.com/maps?q=${w.lat},${w.lng}','_blank')">Google Map</button>` : ''}
       <button class="btn-dark" onclick="openHistory()">History</button>
@@ -1222,14 +1216,6 @@ async function toggleActive(){
   if (error) toast("Failed: " + error.message, true);
   else { toast(w.is_active ? "Worker disabled — location will not come from their app" : "Worker enabled"); refresh(); }
 }
-async function saveWorkerName(){
-  const w = workers.find(x => x.id === selectedId); if (!w) return;
-  const name = $("editName").value.trim();
-  if (!name) { toast("Name cannot be empty", true); return; }
-  const { error } = await sb.from("workers").update({ name }).eq("id", w.id);
-  if (error) toast("Name could not be saved: " + error.message, true);
-  else { toast("Name saved"); refresh(); }
-}
 function resizeImageFile(file){
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -1249,24 +1235,6 @@ function resizeImageFile(file){
     img.src = url;
   });
 }
-async function uploadWorkerPhoto(input){
-  const w = workers.find(x => x.id === selectedId); if (!w) return;
-  const file = input.files && input.files[0];
-  if (!file) return;
-  try {
-    const dataUrl = await resizeImageFile(file);
-    const { error } = await sb.from("workers").update({ avatar_data: dataUrl }).eq("id", w.id);
-    if (error) toast("Photo could not be saved — run supabase-update-v4.sql", true);
-    else { toast("Photo saved"); refresh(); }
-  } catch(e) { toast("Photo could not be read — try another image", true); }
-  input.value = "";
-}
-async function removeWorkerPhoto(){
-  const w = workers.find(x => x.id === selectedId); if (!w) return;
-  const { error } = await sb.from("workers").update({ avatar_data: null }).eq("id", w.id);
-  if (error) toast("Photo could not be removed: " + error.message, true);
-  else { toast("Photo removed"); refresh(); }
-}
 async function deleteWorker(){
   const w = workers.find(x => x.id === selectedId); if (!w) return;
   if (!confirm(w.name + " — delete this worker? All their location history will also be deleted.")) return;
@@ -1276,8 +1244,19 @@ async function deleteWorker(){
 }
 
 // ---------- Add worker ----------
+let newWorkerPhotoData = "";
+$("nwPhoto").addEventListener("change", async () => {
+  const file = $("nwPhoto").files && $("nwPhoto").files[0];
+  if (!file) return;
+  try {
+    newWorkerPhotoData = await resizeImageFile(file);
+    $("nwPhotoPreview").src = newWorkerPhotoData;
+    $("nwPhotoPreview").classList.remove("hidden");
+  } catch(e) { toast("Photo could not be read — try another image", true); }
+});
 $("addWorkerBtn").addEventListener("click", () => {
   $("nwName").value = ""; $("nwPhone").value = ""; $("nwUser").value = ""; $("nwPass").value = ""; $("addResult").innerHTML = "";
+  $("nwPhoto").value = ""; newWorkerPhotoData = ""; $("nwPhotoPreview").classList.add("hidden");
   $("addModal").classList.remove("hidden"); $("nwName").focus();
 });
 $("addCancel").addEventListener("click", () => $("addModal").classList.add("hidden"));
@@ -1288,8 +1267,12 @@ $("addSave").addEventListener("click", async () => {
   if (!/^[a-z0-9_.]{3,30}$/.test(username)) { toast("Username must be lowercase letters/numbers (3-30 characters)", true); return; }
   if (password.length < 4) { toast("Password must be at least 4 characters", true); return; }
   const btn = $("addSave"); btn.disabled = true; btn.textContent = "Adding...";
-  const { error } = await sb.rpc("admin_create_worker", { p_name: name, p_phone: phone, p_username: username, p_password: password });
+  const { data: newWorkerId, error } = await sb.rpc("admin_create_worker", { p_name: name, p_phone: phone, p_username: username, p_password: password });
   if (!error) {
+    if (newWorkerPhotoData && newWorkerId) {
+      const { error: photoError } = await sb.from("workers").update({ avatar_data: newWorkerPhotoData }).eq("id", newWorkerId);
+      if (photoError) toast("Worker added, but photo could not be saved", true);
+    }
     $("addResult").innerHTML = `<p class="note" style="color:var(--accent)"><b>${esc(name)}</b> added. Give the worker this username and password:</p><div class="bigcode" style="font-size:22px;letter-spacing:1px">@${esc(username)}</div><p class="note">Once the worker logs in to the app with this username/password, their location will start coming. If they forget the password, reset it from the worker card.</p>`;
     refresh();
   } else {
